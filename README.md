@@ -27,4 +27,4 @@ sudo make uninstall
 ```
 ## Licença
 
-Este projeto está licenciado sob a licença **GPL-3.0** — veja o arquivo [LICENSE]([https://github.com/ogoncas/gerenciador-usuario/LICENSE](https://github.com/ogoncas/gerenciador-usuario/blob/main/LICENSE)) para mais detalhes.
+Este projeto está licenciado sob a licença **GPL-3.0** — veja o arquivo [LICENSE](https://github.com/ogoncas/gerenciador-usuario/blob/main/LICENSE) para mais detalhes.
