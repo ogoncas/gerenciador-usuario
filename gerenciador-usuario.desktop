@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Gerenciador de Usuário
+Name[pt_BR]=Gerenciador de Usuário
+Comment=Altere sua foto de perfil, nome de exibição e e-mail
+Exec=gerenciador-usuario
+Icon=preferences-desktop-user
+Terminal=false
+Categories=GTK;Settings;DesktopSettings;X-XFCE-SettingsDialog;X-XFCE-PersonalSettings;
+Keywords=usuario;foto;perfil;avatar;mugshot;lightdm;
