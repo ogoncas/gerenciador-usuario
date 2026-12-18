@@ -19,3 +19,12 @@ Substituto simples do Mugshot para o ambiente **XFCE**, escrito em C com **GTK+ 
 ```
 make
 sudo make install
+```
+Para remover:
+
+```
+sudo make uninstall
+```
+## Licença
+
+Este projeto está licenciado sob a licença **GPL-3.0-or-later** — veja o arquivo [LICENSE](https://github.com/ogoncas/gerenciador-usuario/LICENSE) para mais detalhes.
