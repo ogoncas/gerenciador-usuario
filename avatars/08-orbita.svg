@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- quadrada; o desenho principal cabe no circulo central (menu, login e bloqueio) -->
+  <rect width="256" height="256" fill="#2f343f"/>
+  <circle cx="128" cy="128" r="40" fill="#5294e2"/>
+  <ellipse cx="128" cy="128" rx="86" ry="30" fill="none" stroke="#d3dae3" stroke-width="10" transform="rotate(-25 128 128)"/>
+  <circle cx="184" cy="74" r="11" fill="#cc575d"/>
+</svg>

@@ -25,6 +25,8 @@
 #define AVATAR_VIEW 112   /* tamanho do avatar na janela */
 #define CROP_SIZE   288   /* tamanho da área de recorte */
 #define OUT_SIZE    256   /* tamanho final da foto salva */
+#define THUMB_SIZE  88    /* miniaturas da galeria */
+#define RESPONSE_IMPORT 1 /* botão "Importar arquivo" */
 
 typedef struct {
     GtkWidget *window;
@@ -334,13 +336,20 @@ static GdkPixbuf *crop_dialog(GtkWindow *parent, GdkPixbuf *src)
 /* Escolha da foto                                                     */
 /* ------------------------------------------------------------------ */
 
-static void on_choose_photo(GtkButton *b, gpointer data)
+static void show_error(GtkWindow *parent, const gchar *msg)
 {
-    App *app = data;
+    GtkWidget *d = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR,
+                                          GTK_BUTTONS_CLOSE, "%s", msg);
+    gtk_dialog_run(GTK_DIALOG(d));
+    gtk_widget_destroy(d);
+}
 
+/* "Importar arquivo": escolhe uma imagem qualquer e abre o recorte.
+ * Retorna NULL se o usuário cancelar ou a imagem não abrir. */
+static GdkPixbuf *import_file(GtkWindow *parent)
+{
     GtkWidget *fc = gtk_file_chooser_dialog_new(
-        "Escolher foto de perfil", GTK_WINDOW(app->window),
-        GTK_FILE_CHOOSER_ACTION_OPEN,
+        "Importar arquivo", parent, GTK_FILE_CHOOSER_ACTION_OPEN,
         "_Cancelar", GTK_RESPONSE_CANCEL, "_Abrir", GTK_RESPONSE_ACCEPT, NULL);
 
     GtkFileFilter *f = gtk_file_filter_new();
@@ -358,27 +367,207 @@ static void on_choose_photo(GtkButton *b, gpointer data)
     gtk_widget_destroy(fc);
 
     if (!filename)
-        return;
+        return NULL;
 
     GError *err = NULL;
     GdkPixbuf *raw = gdk_pixbuf_new_from_file(filename, &err);
     g_free(filename);
     if (!raw) {
-        set_status(app, err ? err->message : "Não foi possível abrir a imagem.", TRUE);
+        show_error(parent, err ? err->message : "Não foi possível abrir a imagem.");
         g_clear_error(&err);
-        return;
+        return NULL;
     }
 
     GdkPixbuf *oriented = gdk_pixbuf_apply_embedded_orientation(raw);
     g_object_unref(raw);
 
-    GdkPixbuf *cropped = crop_dialog(GTK_WINDOW(app->window), oriented);
+    GdkPixbuf *cropped = crop_dialog(parent, oriented);
     g_object_unref(oriented);
-    if (!cropped)
+    return cropped;
+}
+
+/* ------------------------------------------------------------------ */
+/* Galeria de avatares                                                 */
+/* ------------------------------------------------------------------ */
+
+/* Procura a pasta "avatars" a partir de onde o programa está:
+ *   <pasta do executável>/avatars                  (rodando sem instalar)
+ *   <prefixo>/share/gerenciador-usuario/avatars    (após make install) */
+static gchar *find_avatars_dir(void)
+{
+    gchar *exe = g_file_read_link("/proc/self/exe", NULL);
+    if (!exe)
+        return NULL;
+    gchar *bindir = g_path_get_dirname(exe);
+    gchar *prefix = g_path_get_dirname(bindir);
+    g_free(exe);
+
+    gchar *dir = g_build_filename(bindir, "avatars", NULL);
+    if (!g_file_test(dir, G_FILE_TEST_IS_DIR)) {
+        g_free(dir);
+        dir = g_build_filename(prefix, "share", "gerenciador-usuario", "avatars", NULL);
+    }
+    g_free(bindir);
+    g_free(prefix);
+    return dir;
+}
+
+/* Carrega a imagem já quadrada (corte central) em OUT_SIZE x OUT_SIZE. */
+static GdkPixbuf *load_avatar(const gchar *path)
+{
+    int w = 0, h = 0;
+    if (!gdk_pixbuf_get_file_info(path, &w, &h) || w <= 0 || h <= 0)
+        return NULL;
+
+    double k = (double)OUT_SIZE / MIN(w, h);
+    GdkPixbuf *raw = gdk_pixbuf_new_from_file_at_size(path, (int)ceil(w * k),
+                                                      (int)ceil(h * k), NULL);
+    if (!raw)
+        return NULL;
+    GdkPixbuf *img = gdk_pixbuf_apply_embedded_orientation(raw);
+    g_object_unref(raw);
+
+    int iw = gdk_pixbuf_get_width(img), ih = gdk_pixbuf_get_height(img);
+    int s = MIN(iw, ih);
+    GdkPixbuf *sub = gdk_pixbuf_new_subpixbuf(img, (iw - s) / 2, (ih - s) / 2, s, s);
+    GdkPixbuf *out = gdk_pixbuf_scale_simple(sub, OUT_SIZE, OUT_SIZE, GDK_INTERP_BILINEAR);
+    g_object_unref(sub);
+    g_object_unref(img);
+    return out;
+}
+
+static gint compare_names(gconstpointer a, gconstpointer b)
+{
+    return g_utf8_collate(a, b);
+}
+
+/* Preenche a grade com as imagens da pasta; retorna quantas entraram. */
+static int fill_gallery(GtkFlowBox *flow, const gchar *dirpath)
+{
+    GDir *dir = dirpath ? g_dir_open(dirpath, 0, NULL) : NULL;
+    if (!dir)
+        return 0;
+
+    GList *names = NULL;
+    const gchar *n;
+    while ((n = g_dir_read_name(dir)))
+        names = g_list_prepend(names, g_strdup(n));
+    g_dir_close(dir);
+    names = g_list_sort(names, compare_names);
+
+    int count = 0;
+    for (GList *l = names; l; l = l->next) {
+        gchar *path = g_build_filename(dirpath, l->data, NULL);
+        GdkPixbuf *pix = load_avatar(path);   /* ignora o que não for imagem */
+        g_free(path);
+        if (!pix)
+            continue;
+
+        GdkPixbuf *thumb = gdk_pixbuf_scale_simple(pix, THUMB_SIZE, THUMB_SIZE,
+                                                   GDK_INTERP_BILINEAR);
+        GtkWidget *img = gtk_image_new_from_pixbuf(thumb);
+        g_object_unref(thumb);
+        g_object_set_data_full(G_OBJECT(img), "avatar", pix, g_object_unref);
+        gtk_widget_set_margin_top(img, 4);
+        gtk_widget_set_margin_bottom(img, 4);
+        gtk_widget_set_margin_start(img, 4);
+        gtk_widget_set_margin_end(img, 4);
+        gtk_container_add(GTK_CONTAINER(flow), img);
+        count++;
+    }
+    g_list_free_full(names, g_free);
+    return count;
+}
+
+static void gallery_selection_changed(GtkFlowBox *flow, gpointer dlg)
+{
+    GList *sel = gtk_flow_box_get_selected_children(flow);
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(dlg), GTK_RESPONSE_OK, sel != NULL);
+    g_list_free(sel);
+}
+
+static void gallery_activated(GtkFlowBox *flow, GtkFlowBoxChild *child, gpointer dlg)
+{
+    gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
+}
+
+/* Retorna a foto escolhida ou importada, ou NULL se cancelado. */
+static GdkPixbuf *avatar_dialog(GtkWindow *parent)
+{
+    GtkWidget *dlg = gtk_dialog_new_with_buttons(
+        "Escolher foto de perfil", parent,
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "_Importar arquivo…", RESPONSE_IMPORT,
+        "_Cancelar", GTK_RESPONSE_CANCEL, "_Usar foto", GTK_RESPONSE_OK, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
+    gtk_dialog_set_response_sensitive(GTK_DIALOG(dlg), GTK_RESPONSE_OK, FALSE);
+    gtk_window_set_default_size(GTK_WINDOW(dlg), 480, 400);
+
+    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(box), 14);
+
+    GtkWidget *flow = gtk_flow_box_new();
+    gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(flow), GTK_SELECTION_SINGLE);
+    gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(flow), FALSE);
+    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(flow), TRUE);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 8);
+    gtk_widget_set_valign(flow, GTK_ALIGN_START);
+    g_signal_connect(flow, "selected-children-changed",
+                     G_CALLBACK(gallery_selection_changed), dlg);
+    g_signal_connect(flow, "child-activated", G_CALLBACK(gallery_activated), dlg);
+
+    gchar *dir = find_avatars_dir();
+    if (fill_gallery(GTK_FLOW_BOX(flow), dir) > 0) {
+        GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                       GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_container_add(GTK_CONTAINER(scroll), flow);
+        gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 0);
+    } else {
+        gtk_widget_destroy(flow);
+        gchar *msg = g_strdup_printf("Nenhum avatar encontrado em:\n%s",
+                                     dir ? dir : "(pasta desconhecida)");
+        GtkWidget *empty = gtk_label_new(msg);
+        g_free(msg);
+        gtk_label_set_justify(GTK_LABEL(empty), GTK_JUSTIFY_CENTER);
+        gtk_label_set_line_wrap(GTK_LABEL(empty), TRUE);
+        gtk_label_set_line_wrap_mode(GTK_LABEL(empty), PANGO_WRAP_WORD_CHAR);
+        gtk_label_set_max_width_chars(GTK_LABEL(empty), 48);
+        gtk_box_pack_start(GTK_BOX(box), empty, TRUE, TRUE, 0);
+    }
+    g_free(dir);
+    gtk_widget_show_all(dlg);
+
+    GdkPixbuf *result = NULL;
+    while (!result) {
+        int resp = gtk_dialog_run(GTK_DIALOG(dlg));
+        if (resp == RESPONSE_IMPORT) {
+            result = import_file(GTK_WINDOW(dlg));   /* cancelou: volta à galeria */
+        } else if (resp == GTK_RESPONSE_OK) {
+            GList *sel = gtk_flow_box_get_selected_children(GTK_FLOW_BOX(flow));
+            if (sel) {
+                GtkWidget *img = gtk_bin_get_child(GTK_BIN(sel->data));
+                result = g_object_ref(g_object_get_data(G_OBJECT(img), "avatar"));
+                g_list_free(sel);
+            }
+        } else {
+            break;
+        }
+    }
+    gtk_widget_destroy(dlg);
+    return result;
+}
+
+static void on_choose_photo(GtkButton *b, gpointer data)
+{
+    App *app = data;
+
+    GdkPixbuf *chosen = avatar_dialog(GTK_WINDOW(app->window));
+    if (!chosen)
         return;
 
     g_clear_object(&app->photo);
-    app->photo = cropped;
+    app->photo = chosen;
     app->photo_changed = TRUE;
     app->photo_removed = FALSE;
     gtk_widget_queue_draw(app->avatar);

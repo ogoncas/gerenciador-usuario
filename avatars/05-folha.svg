@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- quadrada; o desenho principal cabe no circulo central (menu, login e bloqueio) -->
+  <rect width="256" height="256" fill="#2f343f"/>
+  <g transform="translate(128 128) scale(0.8) translate(-128 -128)">
+    <path d="M60 196 C48 100 112 52 204 52 C204 144 156 208 60 196 Z" fill="#5fb3a1"/>
+    <path d="M52 208 L164 92" stroke="#2f343f" stroke-width="10" stroke-linecap="round"/>
+  </g>
+</svg>
